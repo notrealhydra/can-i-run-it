@@ -333,16 +333,63 @@
   }
 
   function applyRealData(data, real) {
-    if (!real || !data) return data;
-    // Attach real CC0 Blender Open Data records onto GPUs/CPUs for transparent reference.
+    if (!real || !data || data.__realApplied) return data;
+    data.__realApplied = true;
+    // Apply PCGameBenchmarks (CC BY 4.0) real G3D Mark scores & extra gaming GPUs.
+    if (real.pcgb) {
+      const refG3d = real.pcgb.refG3d || 16749;
+      if (real.pcgb.gpuById) {
+        for (const g of data.GPUS) {
+          const g3d = real.pcgb.gpuById[g.id];
+          if (g3d > 0) {
+            g.g3d = g3d;
+            g.score = Math.max(4, Math.round((g3d / refG3d) * 100));
+            g.source = "pcgb-cc-by-4.0";
+          }
+        }
+      }
+      if (Array.isArray(real.pcgb.extraGpus)) {
+        const seenG = new Set(data.GPUS.map((x) => x.id));
+        for (const row of real.pcgb.extraGpus) {
+          const [id, name, vendor, form, score, vram, rt, g3d] = row;
+          if (!seenG.has(id)) {
+            seenG.add(id);
+            data.GPUS.push({ id, name, vendor, form, score, vram, rt: Boolean(rt), g3d, msrp: 0, aliases: [], source: "pcgb-cc-by-4.0" });
+          }
+        }
+      }
+      if (real.pcgb.games) {
+        for (const game of data.GAMES) {
+          const pg = real.pcgb.games[game.id];
+          if (!pg) continue;
+          game.pcgb = pg;
+          if (pg.base3060 > 0) game.baseGpuFps = pg.base3060;
+        }
+      }
+    }
+    // Attach real CC0 Blender Open Data records & extra consumer CPUs.
     if (real.blender) {
       for (const g of data.GPUS) {
         const b = real.blender.gpu && real.blender.gpu[g.id];
-        if (b) { g.blender = b; g.source = "blender-cc0"; }
+        if (b) { g.blender = b; if (!g.g3d) g.source = "blender-cc0"; }
       }
       for (const c of data.CPUS) {
         const b = real.blender.cpu && real.blender.cpu[c.id];
         if (b) { c.blender = b; c.source = "blender-cc0"; }
+      }
+      if (Array.isArray(real.blender.extraCpus)) {
+        const seenC = new Set(data.CPUS.map((x) => x.id));
+        for (const row of real.blender.extraCpus) {
+          const [id, name, vendor, form, score, cores, bScore, bVer, bN] = row;
+          if (!seenC.has(id)) {
+            seenC.add(id);
+            data.CPUS.push({
+              id, name, vendor, form, score, cores, avx2: true, msrp: 0, aliases: [],
+              blender: { score: bScore, backend: "CPU", version: bVer, samples: bN, device: name, full: true },
+              source: "blender-cc0",
+            });
+          }
+        }
       }
     }
     // Overlay official Steam appdetails requirements onto matched games.
@@ -411,7 +458,9 @@
 
     // Tier 1 / Tier 2: Use real measured OpenML 44992 data at native 1080p, or scale from it when res/upscale/RT changes.
     let confidence = game.status === "upcoming" ? "provisional" : "estimated";
-    let confidenceSource = game.source === "steam-appdetails"
+    let confidenceSource = game.pcgb
+      ? "PCGameBenchmarks (CC BY 4.0) calibrated model"
+      : game.source === "steam-appdetails"
       ? "Model estimate + official Steam requirements"
       : "Model estimate (placeholder baselines)";
     const isNative1080 = res.id === "1080p" && (!opts.upscale || opts.upscale === "off") && !opts.rt && (spec.ramProfile || "dual") === "dual";
@@ -531,8 +580,14 @@
 
     const explain = [
       "Confidence: " + confidence + " — " + confidenceSource + ".",
+      spec.gpu.g3d
+        ? "GPU PassMark G3D Mark (PCGameBenchmarks, CC BY 4.0): " + spec.gpu.g3d.toLocaleString() + " (relative score " + spec.gpu.score + ", RTX 3060 = 100)."
+        : "GPU score: " + spec.gpu.score + " (curated estimate).",
+      game.pcgb
+        ? "Game 1080p High anchor (PCGameBenchmarks, CC BY 4.0): " + (game.pcgb.base3060 || "calibrated") + " FPS on RTX 3060."
+        : "Game baseline: curated estimate.",
       spec.gpu.blender
-        ? "GPU Blender Open Data (CC0): " + spec.gpu.blender.score + " (" + spec.gpu.blender.backend + ", Blender " + spec.gpu.blender.version + ", n=" + spec.gpu.blender.samples + "). Measures rendering, not gaming."
+        ? "GPU Blender Open Data (CC0): " + spec.gpu.blender.score + " (" + spec.gpu.blender.backend + ", Blender " + spec.gpu.blender.version + ", n=" + spec.gpu.blender.samples + "). Rendering reference, not gaming FPS."
         : "GPU Blender Open Data: no exact match for " + spec.gpu.name + ".",
       spec.cpu.blender
         ? "CPU Blender Open Data (CC0): " + spec.cpu.blender.score + " (CPU, Blender " + spec.cpu.blender.version + ", n=" + spec.cpu.blender.samples + ")."

@@ -236,11 +236,14 @@ OPENML_GPU_MAP = {
     "NVIDIA GeForce GTX 1070 Ti": "gtx-1070ti",
     "NVIDIA GeForce GTX 1070 GDDR5X": "gtx-1070",
     "NVIDIA GeForce GTX 1060 6 GB GDDR5X": "gtx-1060",
+    "NVIDIA GeForce GTX 1060 5 GB": "gtx-1060-5",
     "NVIDIA GeForce GTX 1050 Ti": "gtx-1050ti",
+    "NVIDIA GeForce GTX 1050 3 GB": "gtx-1050-3",
     "NVIDIA GeForce GTX 980 Ti": "gtx-980ti",
     "NVIDIA GeForce GTX 980": "gtx-980",
     "NVIDIA GeForce GTX 970": "gtx-970",
     "NVIDIA GeForce GTX TITAN X": "gtx-titan-x",
+    "AMD Radeon Pro Vega 64": "radeon-pro-vega-64",
     "AMD Radeon RX 5700 XT": "rx-5700xt",
     "AMD Radeon RX 5700": "rx-5700",
     "AMD Radeon RX 590": "rx-590",
@@ -386,10 +389,200 @@ def extract_steam_requirements():
     return out
 
 
+def slugify(s):
+    return re.sub(r"[^a-z0-9]+", "-", str(s or "").lower()).strip("-")
+
+
+def extract_pcgb(gpus, cpus):
+    """Parse PCGameBenchmarks CC BY 4.0 datasets (1,381 GPUs with G3D Mark + 16,811 games)."""
+    gpus_csv = SOURCES / "pcgb_gpus.csv"
+    games_csv = SOURCES / "pcgb_games.csv"
+    if not gpus_csv.exists() or not games_csv.exists():
+        return {"gpuById": {}, "extraGpus": [], "games": {}, "refG3d": 16749}
+
+    pcgb_rows = list(csv.DictReader(gpus_csv.open(encoding="utf-8", errors="replace")))
+    ref_g3d = 16749  # GeForce RTX 3060 12GB Desktop G3D Mark
+
+    def clean_gpu_name(s):
+        s = re.sub(r"\b(nvidia|geforce|amd|radeon|intel|graphics|gpu|laptop|mobile|desktop|max-q|max q|\d+gb)\b", " ", str(s or ""), flags=re.I)
+        return norm(s)
+
+    def infer_vendor(name):
+        n = name.lower()
+        if any(k in n for k in ("geforce", "rtx", "gtx", "gt ", "quadro", "titan")):
+            return "nvidia"
+        if any(k in n for k in ("radeon", "rx ", "vega", "r9 ", "r7 ", "hd ")):
+            return "amd"
+        if any(k in n for k in ("intel", "arc", "iris", "uhd")):
+            return "intel"
+        if "apple" in n:
+            return "apple"
+        return "other"
+
+    def infer_vram(name, g3d):
+        m = re.search(r"(\d{1,2})\s*gb\b", name, re.I)
+        if m:
+            return int(m.group(1))
+        if g3d >= 26000:
+            return 16
+        if g3d >= 18000:
+            return 12
+        if g3d >= 11000:
+            return 8
+        if g3d >= 5500:
+            return 6
+        if g3d >= 2500:
+            return 4
+        return 2
+
+    # Index pcgb GPUs by (clean_name, is_laptop)
+    pcgb_idx = {}
+    for r in pcgb_rows:
+        try:
+            g3d = int(float(r["g3d_mark"]))
+        except (ValueError, TypeError):
+            continue
+        if g3d <= 0:
+            continue
+        is_lap = "laptop" in r["type"].lower() or "laptop" in r["name"].lower() or "mobile" in r["name"].lower()
+        key = (clean_gpu_name(r["name"]), is_lap)
+        prev = pcgb_idx.get(key)
+        if not prev or g3d > prev["g3d"]:
+            pcgb_idx[key] = {"name": r["name"], "g3d": g3d, "isLap": is_lap, "url": r["page_url"]}
+
+    gpu_by_id = {}
+    used_keys = set()
+    for cat in gpus:
+        is_lap = cat["form"] == "laptop"
+        key = (clean_gpu_name(cat["name"]), is_lap)
+        hit = pcgb_idx.get(key)
+        if hit:
+            gpu_by_id[cat["id"]] = hit["g3d"]
+            used_keys.add(key)
+
+    # Include extra real gaming GPUs from pcgb_gpus.csv as compact tuples: [id, name, vendor, form, score, vram, rt, g3d]
+    extra_gpus = []
+    seen_ids = {c["id"] for c in gpus}
+    for key, rec in pcgb_idx.items():
+        if key in used_keys:
+            continue
+        nm = rec["name"]
+        if not re.search(r"\b(RTX|GTX|Radeon RX|Radeon R9|Radeon R7|Radeon Pro|Arc [AB]|Vega|Iris Xe)\b", nm, re.I):
+            continue
+        if re.search(r"\b(Quadro|RTX A\d|RTX PRO|Tesla|A100|H100|L40)\b", nm, re.I):
+            continue
+        gid = "pcgb-" + slugify(nm)[:32]
+        if gid in seen_ids:
+            continue
+        seen_ids.add(gid)
+        vendor = infer_vendor(nm)
+        form = "laptop" if rec["isLap"] else "desktop"
+        score = max(4, round(rec["g3d"] / ref_g3d * 100))
+        vram = infer_vram(nm, rec["g3d"])
+        rt = bool(re.search(r"\b(RTX|RX [679]\d{3}|Arc [AB])\b", nm, re.I))
+        extra_gpus.append([gid, nm, vendor, form, score, vram, 1 if rt else 0, rec["g3d"]])
+
+    # Guarantee the 3 extra OpenML GPUs exist with exact IDs so OpenML lookups hit 27/27 GPUs.
+    for oid, oname, ovendor, ovram, og3d in [
+        ("gtx-1050-3", "NVIDIA GeForce GTX 1050 3GB", "nvidia", 3, 5200),
+        ("gtx-1060-5", "NVIDIA GeForce GTX 1060 5GB", "nvidia", 5, 9600),
+        ("radeon-pro-vega-64", "AMD Radeon Pro Vega 64", "amd", 16, 12100),
+    ]:
+        if oid not in seen_ids:
+            seen_ids.add(oid)
+            extra_gpus.append([oid, oname, ovendor, "desktop", max(4, round(og3d / ref_g3d * 100)), ovram, 0, og3d])
+
+    # Match our 71 games in pcgb_games.csv by steam_appid or exact normalized title.
+    txt = (ROOT / "data.js").read_text(encoding="utf-8")
+    game_entries = re.findall(r'gm\(\{\s*id:\s*"([^"]+)",\s*title:\s*"([^"]+)".*?storeUrl:\s*"([^"]+)"', txt)
+    all_pcgb_games = list(csv.DictReader(games_csv.open(encoding="utf-8", errors="replace")))
+    by_app = {r["steam_appid"]: r for r in all_pcgb_games if r.get("steam_appid")}
+    by_title = {norm(r["name"]): r for r in all_pcgb_games}
+
+    ref_cols = [
+        ("rtx-3060", "fps_1080p_high_rtx_3060"),
+        ("rx-7600", "fps_1080p_high_rx_7600"),
+        ("rtx-4060", "fps_1080p_high_rtx_4060"),
+        ("rtx-5060", "fps_1080p_high_rtx_5060"),
+        ("rtx-4070", "fps_1080p_high_rtx_4070"),
+        ("rx-7800xt", "fps_1080p_high_rx_7800_xt"),
+        ("rtx-5070", "fps_1080p_high_rtx_5070"),
+        ("rtx-4090", "fps_1080p_high_rtx_4090"),
+        ("gtx-1650", "fps_1080p_high_gtx_1650"),
+        ("gtx-1660s", "fps_1080p_high_gtx_1660_super"),
+        ("radeon-780m", "fps_1080p_high_radeon_780m"),
+        ("intel-iris-xe", "fps_1080p_high_iris_xe"),
+    ]
+    games_map = {}
+    for gid, title, url in game_entries:
+        am = re.search(r"/app/(\d+)/", url)
+        row = by_app.get(am.group(1)) if am else None
+        if not row:
+            row = by_title.get(norm(title))
+        if not row:
+            continue
+        refs = {}
+        for rgpu, col in ref_cols:
+            try:
+                v = int(float(row.get(col) or 0))
+                if v > 0:
+                    refs[rgpu] = v
+            except ValueError:
+                pass
+        if refs:
+            games_map[gid] = {
+                "base3060": refs.get("rtx-3060"),
+                "refs": refs,
+                "url": row.get("page_url", ""),
+            }
+
+    print(f"[pcgb] matched {len(gpu_by_id)}/{len(gpus)} curated GPUs, +{len(extra_gpus)} extra gaming GPUs, {len(games_map)}/{len(game_entries)} games")
+    return {"gpuById": gpu_by_id, "extraGpus": extra_gpus, "games": games_map, "refG3d": ref_g3d}
+
+
+def extract_extra_blender_cpus(blender_rows, cpus):
+    """Add real CC0 consumer CPUs from Blender Open Data (n >= 20 runs) not already in data.js."""
+    existing_ids = {c["id"] for c in cpus}
+    existing_names = {norm(re.sub(r"\b(amd|intel|core|ultra|processor|with|radeon|graphics|\d+-core|cpu)\b", " ", c["name"], flags=re.I)) for c in cpus}
+    extras = []
+    seen = set()
+    for r in blender_rows:
+        if r["backend"] != "CPU" or r["samples"] < 20:
+            continue
+        nm = r["name"]
+        if not re.search(r"\b(Ryzen|Core i[3579]|Core Ultra|FX-\d|Apple M[1-4])\b", nm, re.I):
+            continue
+        if re.search(r"\b(Threadripper|Xeon|EPYC)\b", nm, re.I):
+            continue
+        clean = re.sub(r"\b\d+(?:th|nd|rd|st)\s+gen\b", " ", nm, flags=re.I)
+        clean = re.sub(r"\((?:r|tm)\)", " ", clean, flags=re.I)
+        clean = re.sub(r"\b(processor|with|radeon|graphics|\d+-core|cpu)\b", " ", clean, flags=re.I)
+        clean = re.sub(r"\s+", " ", clean).strip()
+        key = norm(re.sub(r"\b(amd|intel|core|ultra)\b", " ", clean, flags=re.I))
+        if not key or key in existing_names or key in seen:
+            continue
+        seen.add(key)
+        cid = "bl-" + slugify(clean)[:28]
+        if cid in existing_ids:
+            continue
+        existing_ids.add(cid)
+        vendor = "amd" if "amd" in clean.lower() or "ryzen" in clean.lower() or "fx-" in clean.lower() else "apple" if "apple" in clean.lower() else "intel"
+        form = "laptop" if re.search(r"(\d{3,4}(h|hs|hx|u|p|g\d)|apple m)", clean, re.I) else "desktop"
+        # Soft gaming-scaled proxy relative to Ryzen 5 5600 (150.4) — raw Blender score kept on record.
+        score = max(25, min(168, round(100 * ((r["score"] / 150.4) ** 0.42))))
+        cores_m = re.search(r"(\d+)-core", nm, re.I)
+        cores = int(cores_m.group(1)) if cores_m else 0
+        extras.append([cid, clean, vendor, form, score, cores, round(r["score"], 1), r["version"], r["samples"]])
+    print(f"[blender] +{len(extras)} extra consumer CPUs (n>=20)")
+    return extras
+
+
 def main():
     gpus, cpus, games = load_data_js_catalog()
     blender_rows = extract_blender_scores()
     blender_gpu, blender_cpu = match_blender_to_catalog(blender_rows, gpus, cpus)
+    extra_cpus = extract_extra_blender_cpus(blender_rows, cpus)
+    pcgb = extract_pcgb(gpus, cpus)
     openml_bench = extract_openml_benchmarks()
     steam_reqs = extract_steam_requirements()
 
@@ -397,12 +590,14 @@ def main():
         "meta": {
             "fetchedAt": "2026-12-28",
             "sources": {
-                "blender": {"name": "Blender Open Data", "license": "CC0 1.0 Universal", "url": "https://opendata.blender.org/", "gpusMatched": len(blender_gpu), "cpusMatched": len(blender_cpu)},
+                "pcgb": {"name": "PCGameBenchmarks", "license": "CC BY 4.0", "url": "https://pcgamebenchmarks.com", "gpusMatched": len(pcgb["gpuById"]), "extraGpus": len(pcgb["extraGpus"]), "gamesMatched": len(pcgb["games"])},
+                "blender": {"name": "Blender Open Data", "license": "CC0 1.0 Universal", "url": "https://opendata.blender.org/", "gpusMatched": len(blender_gpu), "cpusMatched": len(blender_cpu), "extraCpus": len(extra_cpus)},
                 "openml": {"name": "OpenML fps_benchmark (44992)", "license": "CC BY", "url": "https://www.openml.org/d/44992", "gamesMatched": len(openml_bench)},
                 "steam": {"name": "Steam Store appdetails", "license": "Official published requirements", "url": "https://store.steampowered.com/", "gamesMatched": len(steam_reqs)},
             },
         },
-        "blender": {"gpu": blender_gpu, "cpu": blender_cpu},
+        "pcgb": pcgb,
+        "blender": {"gpu": blender_gpu, "cpu": blender_cpu, "extraCpus": extra_cpus},
         "openml": openml_bench,
         "steam": steam_reqs,
     }

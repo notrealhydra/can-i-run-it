@@ -555,10 +555,10 @@
       state.view = "compare";
     }
 
-    bindCombobox("#gpu-input", "#gpu-listbox", DATA.GPUS, (g) => g.name, (g) => `${g.vram} GB`, (g) => {
+    bindCombobox("#gpu-input", "#gpu-listbox", DATA.GPUS, (g) => g.name, (g) => (g.g3d ? `${g.g3d.toLocaleString()} G3D` : `${g.vram} GB`), (g) => {
       state.spec.gpuId = g.id; state.spec.detected = false; saveSpec(); render();
     });
-    bindCombobox("#cpu-input", "#cpu-listbox", DATA.CPUS, (c) => c.name, (c) => `${c.cores}C`, (c) => {
+    bindCombobox("#cpu-input", "#cpu-listbox", DATA.CPUS, (c) => c.name, (c) => (c.blender ? `Blender ${Math.round(c.blender.score)}` : c.cores ? `${c.cores}C` : c.form), (c) => {
       state.spec.cpuId = c.id; saveSpec(); render();
     });
 
