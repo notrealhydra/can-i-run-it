@@ -32,7 +32,21 @@
   const getCpu = (id) => DATA.CPUS.find((c) => c.id === id) || DATA.CPUS.find((c) => c.id === "r5-5600") || DATA.CPUS[0];
   const getGame = (id) => DATA.GAMES.find((g) => g.id === id) || null;
 
+  const EXTRA_COVERS = {
+    "valorant": "https://cmsassets.rgpub.io/sanity/images/dsfx7636/news_live/9167b57d3c081d04e75abe28387d87a27bb83953-3440x1020.jpg?w=800&fm=webp",
+    "fortnite": "https://cdn1.epicgames.com/offer/fn/FNBR_0308_Winterfest_2026_FN_Logo_EGS_Launcher_Blade_2560x1440_2560x1440-993d6472adf145a990272bdc6cdfd709?resize=1&w=640&h=360&quality=medium",
+    "league-of-legends": "https://cmsassets.rgpub.io/sanity/images/dsfx7636/news/565197caf987af4e4da307df6e2b235a28714736-837x469.jpg?accountingTag=LoL&w=640&fm=webp",
+    "minecraft": "https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Vanilla_bundle_2.png",
+    "rocket-league": "https://cdn.akamai.steamstatic.com/steam/apps/252950/header.jpg",
+    "starcraft-2": "https://blz-contentstack-images.akamaized.net/v3/assets/blt9c12f249ac15c7ec/bltbe2068a317e02d9f/6966bac0fb2fd910dbda4a26/og_image.webp",
+    "genshin-impact": "https://cdn1.epicgames.com/spt-assets/99dc46c68ea14324964a856d18dcac5b/genshin-impact-1hm6x.jpg",
+    "alan-wake-2": "https://cdn2.unrealengine.com/00-alan-wake-2-pm-cover-3840x2160-064fe895bd97.jpg?resize=1&w=640&h=360&quality=medium",
+    "escape-from-tarkov": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/3932890/388b9e19a2d0f6acda6a5c7b5b417682fab1abdf/header.jpg",
+    "gta-vi-provisional": "https://www.rockstargames.com/VI/_next/static/media/Jason_Lucia_Rooftop_With_Logos_landscape.04l3xybfa4~6m.jpg?akim=1&imdensity=1&imwidth=640",
+  };
+
   function coverUrl(game) {
+    if (EXTRA_COVERS[game.id]) return EXTRA_COVERS[game.id];
     const appid = (game.steam && game.steam.appid) || (game.storeUrl.match(/\/app\/(\d+)\//) || [])[1];
     return appid ? `https://cdn.akamai.steamstatic.com/steam/apps/${encodeURIComponent(appid)}/header.jpg` : "";
   }
