@@ -460,26 +460,24 @@ def extract_pcgb(gpus, cpus):
             gpu_by_id[cat["id"]] = hit["g3d"]
             used_keys.add(key)
 
-    # Include extra real gaming GPUs from pcgb_gpus.csv as compact tuples: [id, name, vendor, form, score, vram, rt, g3d]
+    # Include ALL non-server desktop & laptop GPUs from pcgb_gpus.csv as compact tuples: [id, name, vendor, form, score, vram, rt, g3d]
     extra_gpus = []
     seen_ids = {c["id"] for c in gpus}
     for key, rec in pcgb_idx.items():
         if key in used_keys:
             continue
         nm = rec["name"]
-        if not re.search(r"\b(RTX|GTX|Radeon RX|Radeon R9|Radeon R7|Radeon Pro|Arc [AB]|Vega|Iris Xe)\b", nm, re.I):
+        if re.search(r"\b(Tesla|A100|H100|H200|B100|B200|L40|L4|Instinct|A800|H800)\b", nm, re.I):
             continue
-        if re.search(r"\b(Quadro|RTX A\d|RTX PRO|Tesla|A100|H100|L40)\b", nm, re.I):
-            continue
-        gid = "pcgb-" + slugify(nm)[:32]
+        gid = "pcgb-" + slugify(nm)[:38]
         if gid in seen_ids:
             continue
         seen_ids.add(gid)
         vendor = infer_vendor(nm)
         form = "laptop" if rec["isLap"] else "desktop"
-        score = max(4, round(rec["g3d"] / ref_g3d * 100))
+        score = max(1, round(rec["g3d"] / ref_g3d * 100))
         vram = infer_vram(nm, rec["g3d"])
-        rt = bool(re.search(r"\b(RTX|RX [679]\d{3}|Arc [AB])\b", nm, re.I))
+        rt = bool(re.search(r"\b(RTX|RX [679]\d{3}|Arc [AB]|Radeon [789]\d{2}M)\b", nm, re.I))
         extra_gpus.append([gid, nm, vendor, form, score, vram, 1 if rt else 0, rec["g3d"]])
 
     # Guarantee the 3 extra OpenML GPUs exist with exact IDs so OpenML lookups hit 27/27 GPUs.
@@ -541,39 +539,40 @@ def extract_pcgb(gpus, cpus):
 
 
 def extract_extra_blender_cpus(blender_rows, cpus):
-    """Add real CC0 consumer CPUs from Blender Open Data (n >= 20 runs) not already in data.js."""
+    """Add ALL real CC0 desktop & laptop CPUs from Blender Open Data (n >= 3 runs) not already in data.js."""
     existing_ids = {c["id"] for c in cpus}
     existing_names = {norm(re.sub(r"\b(amd|intel|core|ultra|processor|with|radeon|graphics|\d+-core|cpu)\b", " ", c["name"], flags=re.I)) for c in cpus}
     extras = []
     seen = set()
-    for r in blender_rows:
-        if r["backend"] != "CPU" or r["samples"] < 20:
+    for r in sorted(blender_rows, key=lambda x: -x["samples"]):
+        if r["backend"] != "CPU" or r["samples"] < 3:
             continue
         nm = r["name"]
-        if not re.search(r"\b(Ryzen|Core i[3579]|Core Ultra|FX-\d|Apple M[1-4])\b", nm, re.I):
+        if not re.search(r"\b(Ryzen|Core|Ultra|Pentium|Celeron|Athlon|FX-|A\d+-|Apple M\d|Snapdragon)\b", nm, re.I):
             continue
-        if re.search(r"\b(Threadripper|Xeon|EPYC)\b", nm, re.I):
+        if re.search(r"\b(Threadripper|Xeon|EPYC|Opteron|Ampere|Neoverse)\b", nm, re.I):
             continue
         clean = re.sub(r"\b\d+(?:th|nd|rd|st)\s+gen\b", " ", nm, flags=re.I)
         clean = re.sub(r"\((?:r|tm)\)", " ", clean, flags=re.I)
-        clean = re.sub(r"\b(processor|with|radeon|graphics|\d+-core|cpu)\b", " ", clean, flags=re.I)
+        clean = re.sub(r"\b(processor|with|radeon|graphics|\d+-core|cpu|@.*)\b", " ", clean, flags=re.I)
         clean = re.sub(r"\s+", " ", clean).strip()
         key = norm(re.sub(r"\b(amd|intel|core|ultra)\b", " ", clean, flags=re.I))
-        if not key or key in existing_names or key in seen:
+        if not key or len(key) < 3 or key in existing_names or key in seen:
             continue
         seen.add(key)
-        cid = "bl-" + slugify(clean)[:28]
+        cid = "bl-" + slugify(clean)[:34]
         if cid in existing_ids:
             continue
         existing_ids.add(cid)
-        vendor = "amd" if "amd" in clean.lower() or "ryzen" in clean.lower() or "fx-" in clean.lower() else "apple" if "apple" in clean.lower() else "intel"
-        form = "laptop" if re.search(r"(\d{3,4}(h|hs|hx|u|p|g\d)|apple m)", clean, re.I) else "desktop"
+        low = clean.lower()
+        vendor = "amd" if any(k in low for k in ("amd", "ryzen", "athlon", "fx-")) else "apple" if "apple" in low else "qualcomm" if "snapdragon" in low else "intel"
+        form = "laptop" if re.search(r"(\d{3,4}(h|hs|hx|u|p|v|hq|mq|qm|g\d)|apple m|snapdragon)", clean, re.I) else "desktop"
         # Soft gaming-scaled proxy relative to Ryzen 5 5600 (150.4) — raw Blender score kept on record.
-        score = max(25, min(168, round(100 * ((r["score"] / 150.4) ** 0.42))))
+        score = max(15, min(168, round(100 * ((r["score"] / 150.4) ** 0.42))))
         cores_m = re.search(r"(\d+)-core", nm, re.I)
         cores = int(cores_m.group(1)) if cores_m else 0
         extras.append([cid, clean, vendor, form, score, cores, round(r["score"], 1), r["version"], r["samples"]])
-    print(f"[blender] +{len(extras)} extra consumer CPUs (n>=20)")
+    print(f"[blender] +{len(extras)} extra desktop/laptop CPUs (n>=3)")
     return extras
 
 
