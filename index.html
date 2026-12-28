@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'none';">
+  <title>Can I Run It — PC Game Performance Estimator</title>
+  <meta name="description" content="Check estimated PC game FPS by preset and resolution, detect your GPU in the browser, see bottlenecks, and compare hardware — no account required.">
+  <meta property="og:title" content="Can I Run It — PC Game Performance Estimator">
+  <meta property="og:description" content="Estimated FPS ranges across Low, Medium, High and Ultra presets with bottleneck analysis and honest confidence labels.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="styles.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "Can I Run It",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Web",
+    "description": "Client-side PC game performance estimator with hardware detection, preset FPS ranges, bottleneck detection, and upgrade previews."
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#games" data-nav="games" aria-label="Can I Run It home">
+        <svg class="brand-mark" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2" y="2" width="20" height="20" rx="5" fill="currentColor" opacity="0.14"/>
+          <path d="M7 15.5l3.5-4.5 2.5 2.5L17 8.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="17" cy="8.5" r="1.5" fill="currentColor"/>
+        </svg>
+        <span class="brand-name">Can I Run It</span>
+        <span class="brand-badge">Open Data</span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <button class="nav-btn active" type="button" data-nav="games" aria-current="page">Games</button>
+        <button class="nav-btn" type="button" data-nav="compare">Compare</button>
+        <button class="nav-btn" type="button" data-nav="report">My Games</button>
+        <button class="nav-btn" type="button" data-nav="legal">About</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Switch color theme" title="Switch theme">
+          <span id="theme-icon" aria-hidden="true">◐</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="container main">
+    <div id="sr-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- Persistent compact PC spec bar + expandable editor -->
+    <section class="card spec-bar" aria-label="Your PC specifications">
+      <div class="spec-summary">
+        <div class="spec-summary-main">
+          <div class="spec-summary-label">
+            <span>Your PC</span>
+            <span id="detect-badge" class="badge badge-neutral">Loading…</span>
+          </div>
+          <div id="spec-summary-text" class="spec-summary-text">Detecting hardware…</div>
+        </div>
+        <div class="spec-summary-actions">
+          <select id="profile-select" class="input input-sm" aria-label="Saved PC profile"></select>
+          <button id="spec-toggle" class="btn btn-secondary btn-sm" type="button" aria-expanded="false" aria-controls="spec-editor">
+            Edit specs
+          </button>
+        </div>
+      </div>
+
+      <div id="spec-editor" class="spec-editor" hidden>
+        <div id="detection-details" class="detection-box" role="status"></div>
+
+        <div class="handheld-row" aria-label="Quick presets">
+          <span class="field-hint">Quick presets:</span>
+          <div id="handheld-presets" class="chip-row"></div>
+          <button id="btn-autodetect" class="btn btn-ghost btn-sm" type="button">Re-detect GPU</button>
+        </div>
+
+        <div class="spec-grid">
+          <div class="field">
+            <label for="form-factor">System type</label>
+            <div class="segmented" role="group" aria-label="Laptop or desktop">
+              <button type="button" class="seg-btn active" data-form="all">All</button>
+              <button type="button" class="seg-btn" data-form="desktop">Desktop</button>
+              <button type="button" class="seg-btn" data-form="laptop">Laptop</button>
+              <button type="button" class="seg-btn" data-form="handheld">Handheld</button>
+            </div>
+          </div>
+
+          <div class="field combobox-field">
+            <label for="gpu-input">Graphics card (GPU)</label>
+            <input id="gpu-input" class="input" type="text" autocomplete="off" role="combobox"
+              aria-autocomplete="list" aria-expanded="false" aria-controls="gpu-listbox"
+              placeholder="e.g. RTX 4060, RX 7800 XT…">
+            <ul id="gpu-listbox" class="listbox" role="listbox" hidden></ul>
+            <div id="multi-gpu-wrap" class="field-inline" hidden>
+              <label for="multi-gpu-select" class="field-hint">Multiple GPUs found:</label>
+              <select id="multi-gpu-select" class="input input-sm"></select>
+            </div>
+          </div>
+
+          <div class="field combobox-field">
+            <label for="cpu-input">Processor (CPU)</label>
+            <input id="cpu-input" class="input" type="text" autocomplete="off" role="combobox"
+              aria-autocomplete="list" aria-expanded="false" aria-controls="cpu-listbox"
+              placeholder="e.g. Ryzen 5 7600, i5-13600K…">
+            <ul id="cpu-listbox" class="listbox" role="listbox" hidden></ul>
+          </div>
+
+          <div class="field">
+            <label for="ram-select">Memory (RAM)</label>
+            <select id="ram-select" class="input">
+              <option value="4">4 GB</option>
+              <option value="8">8 GB</option>
+              <option value="12">12 GB</option>
+              <option value="16" selected>16 GB</option>
+              <option value="24">24 GB</option>
+              <option value="32">32 GB</option>
+              <option value="48">48 GB</option>
+              <option value="64">64 GB</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="res-select">Resolution</label>
+            <select id="res-select" class="input"></select>
+          </div>
+
+          <div class="field">
+            <label for="os-select">Operating system</label>
+            <select id="os-select" class="input">
+              <option value="windows">Windows 10 / 11</option>
+              <option value="linux">Linux</option>
+              <option value="steamos">SteamOS</option>
+              <option value="macos">macOS</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="storage-input">Free storage (GB, optional)</label>
+            <input id="storage-input" class="input" type="number" min="0" max="20000" step="1" placeholder="e.g. 250">
+          </div>
+
+          <div class="field">
+            <label for="ram-profile">RAM speed / channels (optional)</label>
+            <select id="ram-profile" class="input">
+              <option value="dual">Dual-channel (typical)</option>
+              <option value="single">Single-channel (slower CPU)</option>
+              <option value="fast">Fast dual-channel (DDR5 / XMP)</option>
+            </select>
+          </div>
+        </div>
+
+        <details class="sub-disclosure">
+          <summary>Paste system report (DxDiag, systeminfo, or lspci/lscpu)</summary>
+          <div class="paste-box">
+            <label for="report-text" class="sr-only">Paste system report text</label>
+            <textarea id="report-text" class="input" rows="4" placeholder="Paste DxDiag output here (processed locally in your browser; nothing is sent anywhere)…"></textarea>
+            <div class="row-actions">
+              <button id="btn-parse-report" class="btn btn-primary btn-sm" type="button">Extract specs</button>
+              <span id="parse-status" class="field-hint" role="status"></span>
+            </div>
+          </div>
+        </details>
+
+        <div class="spec-footer">
+          <div class="row-actions">
+            <button id="btn-save-profile" class="btn btn-secondary btn-sm" type="button">Save as new profile</button>
+            <button id="btn-delete-profile" class="btn btn-ghost btn-sm" type="button">Delete profile</button>
+            <button id="btn-copy-specs-top" class="btn btn-ghost btn-sm" type="button">Copy specs</button>
+            <button id="btn-export-profiles" class="btn btn-ghost btn-sm" type="button">Export JSON</button>
+            <button id="btn-import-profiles" class="btn btn-ghost btn-sm" type="button">Import JSON</button>
+            <input id="import-file-input" type="file" accept=".json,application/json" hidden>
+          </div>
+          <span class="field-hint">Stored only in this browser.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- View: Games Catalogue -->
+    <section id="view-games" class="view" aria-label="Game catalogue">
+      <div class="page-head">
+        <div>
+          <h1>Check any game before you buy</h1>
+          <p class="subtitle">Estimated FPS ranges by preset, bottleneck analysis, and honest confidence labels. All calculations run locally.</p>
+        </div>
+        <div class="target-wrap">
+          <span class="field-hint">Target FPS</span>
+          <div id="target-fps-group" class="segmented" role="group" aria-label="Target frame rate">
+            <button type="button" class="seg-btn" data-fps="30">30</button>
+            <button type="button" class="seg-btn active" data-fps="60">60</button>
+            <button type="button" class="seg-btn" data-fps="120">120</button>
+            <button type="button" class="seg-btn" data-fps="144">144</button>
+            <button type="button" class="seg-btn" data-fps="240">240</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="search-wrap">
+          <label for="game-search" class="sr-only">Search games</label>
+          <input id="game-search" class="input" type="search" placeholder="Search games, abbreviations, or genres (e.g. cp2077, bg3, cs2)…">
+        </div>
+
+        <label class="toggle-chip">
+          <input id="filter-runs" type="checkbox">
+          <span>Runs at target FPS</span>
+        </label>
+
+        <label class="toggle-chip">
+          <input id="filter-f2p" type="checkbox">
+          <span>Free-to-play</span>
+        </label>
+
+        <label class="toggle-chip">
+          <input id="filter-fav" type="checkbox">
+          <span>Favourites</span>
+        </label>
+
+        <label class="toggle-chip">
+          <input id="filter-measured" type="checkbox">
+          <span>Measured FPS</span>
+        </label>
+
+        <select id="filter-mode" class="input input-sm" aria-label="Player mode">
+          <option value="all">All modes</option>
+          <option value="single">Single-player</option>
+          <option value="coop">Co-op</option>
+          <option value="competitive">Competitive</option>
+        </select>
+
+        <select id="filter-year" class="input input-sm" aria-label="Release year">
+          <option value="all">All years</option>
+          <option value="2024+">2024+</option>
+          <option value="2020-2023">2020–2023</option>
+          <option value="before2020">Before 2020</option>
+        </select>
+
+        <select id="sort-select" class="input input-sm" aria-label="Sort games">
+          <option value="popular">Sort: Popular</option>
+          <option value="fps">Sort: Highest FPS</option>
+          <option value="release">Sort: Newest</option>
+          <option value="name">Sort: Name</option>
+        </select>
+      </div>
+
+      <div id="genre-chips" class="chip-row genre-row" role="group" aria-label="Filter by genre"></div>
+
+      <div class="results-meta">
+        <span id="catalogue-count" class="field-hint"></span>
+        <button id="btn-clear-filters" class="btn btn-ghost btn-sm" type="button" hidden>Clear filters</button>
+      </div>
+
+      <div id="games-grid" class="games-grid"></div>
+      <div id="games-empty" class="empty-state" hidden>
+        <p><strong>No games match these filters.</strong></p>
+        <p class="field-hint">Try clearing search text, lowering the target FPS, or resetting genre filters.</p>
+        <button id="btn-empty-reset" class="btn btn-secondary btn-sm" type="button">Reset filters</button>
+      </div>
+    </section>
+
+    <!-- View: Single Game Result -->
+    <section id="view-result" class="view" hidden aria-label="Game performance result">
+      <div id="result-root"></div>
+    </section>
+
+    <!-- View: Compare -->
+    <section id="view-compare" class="view" hidden aria-label="Compare hardware and PCs">
+      <div class="page-head">
+        <div>
+          <h1>Compare performance</h1>
+          <p class="subtitle">Test one game across two saved PC profiles, multiple GPUs, or multiple CPUs.</p>
+        </div>
+        <div class="segmented" role="group" aria-label="Comparison mode">
+          <button type="button" class="seg-btn active" data-compare="gpus">GPUs</button>
+          <button type="button" class="seg-btn" data-compare="cpus">CPUs</button>
+          <button type="button" class="seg-btn" data-compare="pcs">Two PCs</button>
+        </div>
+      </div>
+
+      <div class="card compare-controls">
+        <div class="field">
+          <label for="compare-game">Game</label>
+          <select id="compare-game" class="input"></select>
+        </div>
+        <div class="field">
+          <label for="compare-preset">Preset</label>
+          <select id="compare-preset" class="input">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high" selected>High</option>
+            <option value="ultra">Ultra</option>
+          </select>
+        </div>
+        <div id="compare-extra-controls" class="field-wide"></div>
+      </div>
+
+      <div id="compare-output" class="card"></div>
+    </section>
+
+    <!-- View: My Games Bulk Report -->
+    <section id="view-report" class="view" hidden aria-label="My games report">
+      <div class="page-head">
+        <div>
+          <h1>My games report</h1>
+          <p class="subtitle">Bulk check your favourites or the entire catalogue against your current PC.</p>
+        </div>
+        <div class="row-actions">
+          <div class="segmented" role="group" aria-label="Report scope">
+            <button type="button" class="seg-btn active" data-report="all">All games</button>
+            <button type="button" class="seg-btn" data-report="fav">Favourites</button>
+          </div>
+          <button id="btn-export-csv" class="btn btn-secondary btn-sm" type="button">Copy CSV</button>
+        </div>
+      </div>
+      <div id="report-summary" class="kpi-row"></div>
+      <div id="report-table-wrap" class="card table-card"></div>
+    </section>
+
+    <!-- View: About / Legal / Data credits -->
+    <section id="view-legal" class="view" hidden aria-label="About, privacy and data credits">
+      <div class="page-head">
+        <div>
+          <h1>About &amp; Data Credits</h1>
+          <p class="subtitle">Local-only estimation preview. No accounts, no tracking, no external requests.</p>
+        </div>
+      </div>
+
+      <div class="prose-grid">
+        <article class="card prose">
+          <h2>Privacy</h2>
+          <p>Everything runs inside your browser. Saved PC profiles, favourites, check history, and theme preference live solely in <code>localStorage</code>. Share links encode only part IDs and settings—never personal identifiers. There are no cookies, analytics, or third-party scripts.</p>
+          <button id="btn-reset-local" class="btn btn-secondary btn-sm" type="button">Clear all saved browser data</button>
+        </article>
+
+        <article class="card prose">
+          <h2>How results work</h2>
+          <p>Model <code id="legal-model-version"></code> follows a three-tier pipeline:</p>
+          <ul>
+            <li><strong>Measured:</strong> exact 1080p matches from OpenML <code>fps_benchmark</code> (44992, CC BY).</li>
+            <li><strong>Interpolated:</strong> scaled from nearby measured hardware in the same game.</li>
+            <li><strong>Estimated:</strong> GPU/CPU-limit fallback model using official Steam requirements and hardware scores.</li>
+          </ul>
+          <p><strong>Transparency note:</strong> Blender Open Data measures Cycles 3D rendering, not game rasterization, so raw Blender scores are displayed for reference rather than blindly used across OptiX/HIP/Metal as 1:1 gaming FPS.</p>
+        </article>
+
+        <article class="card prose">
+          <h2>Real data sources &amp; licences</h2>
+          <ul>
+            <li><strong>Blender Open Data</strong> (<a href="https://opendata.blender.org/" target="_blank" rel="noopener noreferrer">opendata.blender.org</a>) — CC0 1.0 Universal. Real measured scores for 130 GPUs &amp; 73 CPUs (Blender 4.x snapshot, 2026-12-28).</li>
+            <li><strong>OpenML dataset 44992</strong> (<code>fps_benchmark</code>, <a href="https://www.openml.org/d/44992" target="_blank" rel="noopener noreferrer">openml.org/d/44992</a>) — CC BY. 17,328 exact-match 1080p FPS rows across 19 games.</li>
+            <li><strong>Steam Store <code>appdetails</code></strong> — official published PC requirements, platforms &amp; free-to-play status for 61 titles (fetched 2026-12-28).</li>
+            <li><strong>Gap-filling baselines:</strong> placeholder estimates clearly labeled <code>Estimated</code>. TechPowerUp-derived databases were skipped pending licensing review.</li>
+          </ul>
+        </article>
+
+        <article class="card prose">
+          <h2>Terms &amp; contact</h2>
+          <p>Provided “as is” for informational planning. Performance depends on driver versions, thermals, background apps, patches, and exact laptop power limits. Game and hardware names belong to their respective owners.</p>
+          <p>Recent checks on this device: <span id="history-count">0</span>.</p>
+          <div id="history-list" class="chip-row"></div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>Can I Run It · Estimates only (placeholder model) · Runs locally with no account</span>
+      <button class="link-btn" type="button" data-nav="legal">Privacy &amp; data credits</button>
+    </div>
+  </footer>
+
+  <script src="data.js" defer></script>
+  <script src="real_data.js" defer></script>
+  <script src="engine.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
