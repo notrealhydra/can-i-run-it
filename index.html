@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; object-src 'none'; base-uri 'self'; form-action 'none';">
+  <title>Can I Run It</title>
+  <meta name="description" content="Check PC game FPS by preset and resolution with measured OpenML data, Blender Open Data scores, and official Steam requirements.">
+  <meta name="theme-color" content="#0b0d11" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#games" data-nav="games">
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2" y="2" width="20" height="20" rx="5" fill="currentColor" opacity="0.14"/>
+          <path d="M7 15.5l3.5-4.5 2.5 2.5L17 8.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="17" cy="8.5" r="1.5" fill="currentColor"/>
+        </svg>
+        <span>Can I Run It</span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <button class="nav-btn active" type="button" data-nav="games" aria-current="page">Games</button>
+        <button class="nav-btn" type="button" data-nav="compare">Compare</button>
+      </nav>
+
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme" title="Toggle theme">
+        <span id="theme-icon" aria-hidden="true">◐</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" class="container main">
+    <!-- Compact PC bar -->
+    <section class="spec-bar" aria-label="Your PC">
+      <div class="spec-row">
+        <div class="spec-pills" id="spec-summary"></div>
+        <button id="spec-toggle" class="btn btn-secondary btn-sm" type="button" aria-expanded="false" aria-controls="spec-editor">
+          Edit PC
+        </button>
+      </div>
+
+      <div id="spec-editor" class="spec-editor" hidden>
+        <div class="spec-grid">
+          <div class="field combobox">
+            <label for="gpu-input">GPU</label>
+            <input id="gpu-input" class="input" type="text" autocomplete="off" role="combobox"
+              aria-autocomplete="list" aria-expanded="false" aria-controls="gpu-listbox"
+              placeholder="Search GPU…">
+            <ul id="gpu-listbox" class="listbox" role="listbox" hidden></ul>
+          </div>
+
+          <div class="field combobox">
+            <label for="cpu-input">CPU</label>
+            <input id="cpu-input" class="input" type="text" autocomplete="off" role="combobox"
+              aria-autocomplete="list" aria-expanded="false" aria-controls="cpu-listbox"
+              placeholder="Search CPU…">
+            <ul id="cpu-listbox" class="listbox" role="listbox" hidden></ul>
+          </div>
+
+          <div class="field">
+            <label for="ram-select">RAM</label>
+            <select id="ram-select" class="input">
+              <option value="4">4 GB</option>
+              <option value="8">8 GB</option>
+              <option value="12">12 GB</option>
+              <option value="16" selected>16 GB</option>
+              <option value="24">24 GB</option>
+              <option value="32">32 GB</option>
+              <option value="64">64 GB</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="res-select">Resolution</label>
+            <select id="res-select" class="input"></select>
+          </div>
+
+          <div class="field">
+            <label for="os-select">OS</label>
+            <select id="os-select" class="input">
+              <option value="windows">Windows</option>
+              <option value="linux">Linux</option>
+              <option value="steamos">SteamOS</option>
+              <option value="macos">macOS</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="spec-meta">
+          <span id="detect-note" class="muted"></span>
+          <button id="btn-autodetect" class="link-btn" type="button">Re-detect GPU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Games view -->
+    <section id="view-games" class="view" aria-label="Games">
+      <div class="toolbar">
+        <div class="search-wrap">
+          <label for="game-search" class="sr-only">Search games</label>
+          <input id="game-search" class="input" type="search" placeholder="Search games…">
+        </div>
+
+        <select id="genre-select" class="input input-sm" aria-label="Genre">
+          <option value="all">All genres</option>
+        </select>
+
+        <select id="sort-select" class="input input-sm" aria-label="Sort">
+          <option value="popular">Popular</option>
+          <option value="fps">Highest FPS</option>
+          <option value="release">Newest</option>
+          <option value="name">Name</option>
+        </select>
+
+        <div id="target-fps-group" class="segmented" role="group" aria-label="Target FPS">
+          <button type="button" class="seg-btn" data-fps="30">30</button>
+          <button type="button" class="seg-btn active" data-fps="60">60</button>
+          <button type="button" class="seg-btn" data-fps="120">120</button>
+          <button type="button" class="seg-btn" data-fps="144">144</button>
+          <button type="button" class="seg-btn" data-fps="240">240</button>
+        </div>
+      </div>
+
+      <div class="subbar">
+        <span id="catalogue-count" class="muted"></span>
+        <div class="subbar-toggles">
+          <label class="check"><input id="filter-runs" type="checkbox"> Runs at target</label>
+          <label class="check"><input id="filter-measured" type="checkbox"> Measured only</label>
+          <button id="btn-clear-filters" class="link-btn" type="button" hidden>Reset</button>
+        </div>
+      </div>
+
+      <div id="games-grid" class="games-grid"></div>
+      <div id="games-empty" class="empty" hidden>
+        <p>No games match.</p>
+        <button id="btn-empty-reset" class="btn btn-secondary btn-sm" type="button">Reset filters</button>
+      </div>
+    </section>
+
+    <!-- Result view -->
+    <section id="view-result" class="view" hidden aria-label="Performance result">
+      <div id="result-root"></div>
+    </section>
+
+    <!-- Compare view -->
+    <section id="view-compare" class="view" hidden aria-label="Compare hardware">
+      <div class="compare-head">
+        <div class="segmented" role="group" aria-label="Compare mode">
+          <button type="button" class="seg-btn active" data-compare="gpus">GPUs</button>
+          <button type="button" class="seg-btn" data-compare="cpus">CPUs</button>
+        </div>
+        <select id="compare-game" class="input input-sm" aria-label="Game"></select>
+        <select id="compare-preset" class="input input-sm" aria-label="Preset">
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high" selected>High</option>
+          <option value="ultra">Ultra</option>
+        </select>
+        <select id="compare-add" class="input input-sm" aria-label="Add hardware"></select>
+      </div>
+      <div id="compare-chips" class="chip-row"></div>
+      <div id="compare-output" class="panel table-wrap"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>Data: <a href="https://pcgamebenchmarks.com" target="_blank" rel="noopener noreferrer">PCGameBenchmarks</a> (CC BY 4.0) · <a href="https://www.openml.org/d/44992" target="_blank" rel="noopener noreferrer">OpenML 44992</a> (CC BY) · <a href="https://opendata.blender.org/" target="_blank" rel="noopener noreferrer">Blender Open Data</a> (CC0) · Steam Store</span>
+      <span>Saved locally in your browser · No account</span>
+    </div>
+  </footer>
+
+  <script src="data.js" defer></script>
+  <script src="real_data.js" defer></script>
+  <script src="engine.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
