@@ -138,23 +138,26 @@
     let raw = "";
     try {
       const c = document.createElement("canvas");
-      const gl = c.getContext("webgl") || c.getContext("experimental-webgl");
+      const gl = c.getContext("webgl2") || c.getContext("webgl") || c.getContext("experimental-webgl");
       if (gl) {
         const ext = gl.getExtension("WEBGL_debug_renderer_info");
-        raw = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+        raw = (ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || "";
+        const lose = gl.getExtension("WEBGL_lose_context");
+        if (lose) lose.loseContext();
       }
     } catch { /* ignore */ }
     const hit = E.matchGpuString(raw, DATA.GPUS);
     const osInfo = E.detectOS(navigator.userAgent, navigator.platform);
-    if (apply) {
-      if (hit.gpu) state.spec.gpuId = hit.gpu.id;
+    if (apply && hit.gpu) {
+      state.spec.gpuId = hit.gpu.id;
       state.spec.os = osInfo.os;
       state.spec.detected = hit.confidence === "matched";
       saveSpec();
     }
     state.detectNote = hit.gpu
       ? `Detected: ${hit.gpu.name} (${hit.confidence}). CPU & RAM cannot be read by browsers.`
-      : "Could not detect GPU automatically — select your parts above.";
+      : `${hit.reason}${hit.read ? ` (${hit.read})` : ""}`;
+    return hit;
   }
 
   function bindCombobox(inputSel, listSel, items, labelFn, metaFn, onPick) {
@@ -607,7 +610,11 @@
       ev.currentTarget.setAttribute("aria-expanded", String(!ed.hidden));
       ev.currentTarget.textContent = ed.hidden ? "Edit PC" : "Done";
     });
-    $("#btn-autodetect").addEventListener("click", () => { detectGpu(true); render(); toast("Re-detected GPU"); });
+    $("#btn-autodetect").addEventListener("click", () => {
+      const hit = detectGpu(true);
+      render();
+      toast(hit.gpu ? `Detected ${hit.gpu.name}` : "Could not detect GPU");
+    });
     $("#ram-select").addEventListener("change", (ev) => { state.spec.ramGb = Number(ev.target.value); saveSpec(); render(); });
     $("#res-select").addEventListener("change", (ev) => { state.spec.resId = ev.target.value; state.options.resId = null; saveSpec(); render(); });
     $("#os-select").addEventListener("change", (ev) => { state.spec.os = ev.target.value; saveSpec(); render(); });

@@ -95,9 +95,9 @@
 
   function cleanWebGlRenderer(raw) {
     return String(raw || "")
-      .replace(/^ANGLE\s*\(/i, "")
-      .replace(/\b(Direct3D\d*|D3D\d+|OpenGL|Vulkan|Metal|vs_\d+_\d+|ps_\d+_\d+|pci device|0x[0-9a-f]+)\b/gi, " ")
-      .replace(/[()/,]/g, " ")
+      .replace(/\((?:r|tm|c)\)|[®™]/gi, " ")
+      .replace(/\b(?:ANGLE(?:\s+Metal\s+Renderer:?)?|Direct3D\w*|D3D\w*|OpenGL(?:\s+ES)?|Vulkan(?:\s+[\d.]+)?|Metal|vs_\d+_\d+|ps_\d+_\d+|pci(?:e)?(?:\s+device)?|sse\d*|unspecified\s+version|0x[0-9a-f]+|#[0-9a-fx]+#)\b/gi, " ")
+      .replace(/[()/,:-]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -109,20 +109,38 @@
     }
     const cleaned = cleanWebGlRenderer(raw);
     const norm = normalize(cleaned);
-    const wantsLaptop = /\b(laptop|mobile|max q|maxq|notebook)\b/i.test(cleaned) || preferForm === "laptop";
+    if (
+      !norm ||
+      /^(?:apple\s+)+gpu$/.test(norm) ||
+      /^(?:webkit webgl|mozilla|google|generic)$/.test(norm) ||
+      /\b(swiftshader|llvmpipe|softpipe|basic render driver|software rasterizer|virtualbox|vmware)\b/.test(norm)
+    ) {
+      return { gpu: null, confidence: "unknown", read: raw, cleaned, reason: "Browser hid or virtualized the GPU name. Pick your card manually." };
+    }
+    const wantsLaptop =
+      /\b(laptop|mobile|max q|maxq|notebook)\b/.test(norm) ||
+      /\b(?:(?:rtx|gtx|rx)\s*\d{3,4}(?:ti|xt|s)?m|radeon\s*\d{3}m|iris\s*xe|arc\s*1[34]0v)\b/.test(norm) ||
+      preferForm === "laptop";
+    const vendorMatch = norm.match(/\b(nvidia|amd|intel|apple)\b/);
+    const rawVendor = vendorMatch ? vendorMatch[1] : null;
 
-    // Explicit model number check first (handles RTX 4060 Laptop vs Desktop accurately).
+    // Explicit model number check first (preserves variants and avoids noise from driver strings).
     const modelPatterns = [
-      /(rtx)\s*(\d{4})\s*(ti\s*super|ti|super)?/i,
-      /(gtx)\s*(\d{3,4})\s*(ti|super)?/i,
-      /(rx)\s*(\d{3,4})\s*(xtx|xt|gre)?/i,
-      /(arc)\s*([ab]\d{3})/i,
-      /(radeon)\s*(\d{3}m)/i,
-      /(iris)\s*(xe)/i,
-      /(uhd)\s*(?:graphics\s*)?(\d{3})/i,
-      /(apple)\s*(m[1-4])(?:\s*(pro|max|ultra))?/i,
-      /(vangogh|aerith|steam\s*deck)/i,
-      /(z[12]\s*extreme|z1)/i,
+      /\b(rtx)\s*(\d{4})\s*(ti\s*super|ti|super|ada|d|m|a)?\b/i,
+      /\b(rtx)\s*(a\d{4})\b/i,
+      /\b(gtx)\s*(\d{3,4})\s*(ti|super|m)?\b/i,
+      /\b(gt)\s*(\d{3,4})\b/i,
+      /\b(rx)\s*(\d{3,4})\s*(xtx|xt|gre|m\s*xt|m|s)?\b/i,
+      /\b(arc)\s*([ab]\d{3}m?|1[34]0v|graphics)\b/i,
+      /\b(radeon)\s*(\d{3}m)\b/i,
+      /\b(radeon)\s*(?:rx\s*)?(vega\s*\d{1,2})\b/i,
+      /\b(iris)\s*(xe(?:\s*max)?|plus(?:\s*\d{3})?|pro(?:\s*p?\d{3,4})?)\b/i,
+      /\b(uhd)\s*(?:graphics\s*)?(\d{3,4})?\b/i,
+      /\b(hd)\s*(?:graphics\s*)?(\d{3,4})\b/i,
+      /\b(apple)\s*(m[1-5])(?:\s*(pro|max|ultra))?\b/i,
+      /\b(mx\s*\d{3})\b/i,
+      /\b(vangogh|aerith|steam\s*deck)\b/i,
+      /\b(z[12]\s*extreme|z1)\b/i,
     ];
 
     let exactToken = "";
@@ -134,25 +152,68 @@
       }
     }
 
-    const candidates = exactToken ? searchItems(gpus, exactToken) : searchItems(gpus, norm);
-    if (candidates.length) {
-      const formMatched = candidates.find((g) => (wantsLaptop ? g.form === "laptop" : g.form !== "laptop"));
-      const picked = formMatched || candidates[0];
-      const confidence = exactToken && formMatched ? "matched" : "guessed";
-      const reason =
-        confidence === "matched"
-          ? "Matched exact model token from browser renderer string."
-          : "Closest match from browser string — verify laptop vs desktop variant.";
-      return { gpu: picked, confidence, read: raw, cleaned, reason };
+    let candidates = exactToken ? searchItems(gpus, exactToken) : searchItems(gpus, norm);
+    if (!candidates.length && exactToken && /^hd\s/.test(exactToken)) candidates = searchItems(gpus, "u" + exactToken);
+    if (!candidates.length && /^uhd(?:\s+graphics)?$/.test(exactToken)) candidates = searchItems(gpus, "uhd 630");
+    if (!candidates.length) {
+      return {
+        gpu: null,
+        confidence: "unknown",
+        read: raw,
+        cleaned,
+        reason: "Browser reported an unrecognised GPU string. Pick your card manually.",
+      };
     }
 
-    return {
-      gpu: null,
-      confidence: "unknown",
-      read: raw,
-      cleaned,
-      reason: "Browser reported an unrecognised GPU string. Pick your card manually.",
-    };
+    const baseToken = wantsLaptop && exactToken.endsWith("m") ? exactToken.replace(/m$/, "").trim() : exactToken;
+    const tokCompact = exactToken.replace(/\s+/g, "");
+    const baseCompact = baseToken.replace(/\s+/g, "");
+    const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const tail = "(?:\\s+(?:\\d{1,2}gb|\\d+\\s+core|graphics|gpu|laptop|mobile|integrated|desktop|with|max\\s+q(?:\\s+design)?|maxq|generation))*\\s*$";
+    const exactRe = exactToken ? new RegExp("\\b" + escRe(exactToken) + tail) : null;
+    const baseRe = baseToken ? new RegExp("\\b" + escRe(baseToken) + tail) : null;
+    const idxMap = new Map(gpus.map((g, i) => [g.id, i]));
+
+    // Rank exact model boundary > vendor > form factor > curated > catalog order.
+    const ranked = candidates
+      .map((g) => {
+        const gn = normalize(g.name.replace(/\b(series|edition)\b/gi, " "));
+        const isLap = g.form === "laptop";
+        const formOk = wantsLaptop ? isLap : !isLap;
+        const vendorOk = !rawVendor || g.vendor === rawVendor;
+        const exact = Boolean(
+          exactToken &&
+            (exactRe.test(gn) ||
+              (wantsLaptop && isLap && baseRe.test(gn)) ||
+              (g.aliases || []).some((a) => {
+                const ac = normalize(a).replace(/\s+/g, "");
+                return ac === tokCompact || (wantsLaptop && isLap && ac === baseCompact);
+              }))
+        );
+        return { gpu: g, exact, vendorOk, formOk, curated: !g.id.startsWith("pcgb-"), idx: idxMap.get(g.id) ?? 99999 };
+      })
+      .sort(
+        (a, b) =>
+          b.exact - a.exact ||
+          b.vendorOk - a.vendorOk ||
+          b.formOk - a.formOk ||
+          b.curated - a.curated ||
+          a.idx - b.idx
+      );
+
+    const picked = ranked[0];
+    const exactVendor = ranked.filter((r) => r.exact && r.vendorOk);
+    const uniqueForm =
+      exactVendor.length > 0 &&
+      exactVendor.every((r) => r.gpu.form === exactVendor[0].gpu.form) &&
+      !(picked.gpu.form === "laptop" && !wantsLaptop && /\b(laptop|mobile)\b/i.test(picked.gpu.name));
+    const vague = /^(?:uhd(?:\s+graphics)?|arc\s+graphics)$/.test(exactToken);
+    const confidence = exactToken && picked.exact && (picked.formOk || uniqueForm) && !vague ? "matched" : "guessed";
+    const reason =
+      confidence === "matched"
+        ? "Matched exact model token from browser renderer string."
+        : "Closest match from browser string — verify exact model and laptop vs desktop variant.";
+    return { gpu: picked.gpu, confidence, read: raw, cleaned, reason };
   }
 
   function parseSystemReport(text, gpus, cpus) {

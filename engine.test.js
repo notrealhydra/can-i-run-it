@@ -39,6 +39,34 @@ const unknownHit = E.matchGpuString("Imaginary Quantum GPU 9999", DATA.GPUS);
 assert.strictEqual(unknownHit.gpu, null);
 assert.strictEqual(unknownHit.confidence, "unknown");
 
+// Regression tests for real-world WebGL renderer strings
+const gpuCases = [
+  ["ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)", "intel-iris-xe", "matched"],
+  ["ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E9B) Direct3D11 vs_5_0 ps_5_0, D3D11)", "intel-uhd-630", "matched"],
+  ["ANGLE (Intel, Intel(R) UHD Graphics (0x00009B41) Direct3D11 vs_5_0 ps_5_0, D3D11)", "intel-uhd-630", "guessed"],
+  ["ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)", "arc-a770", "matched"],
+  ["ANGLE (Intel, Intel(R) Arc(TM) 140V GPU Direct3D11 vs_5_0 ps_5_0, D3D11)", "intel-arc-140v", "matched"],
+  ["ANGLE (AMD, AMD Radeon(TM) 780M Direct3D11 vs_5_0 ps_5_0, D3D11)", "radeon-780m", "matched"],
+  ["ANGLE (AMD, AMD Radeon RX 7900 XT (radeonsi, navi31, LLVM 17.0.6), OpenGL 4.6)", "rx-7900xt", "matched"],
+  ["ANGLE (AMD, AMD Radeon RX 6600M Direct3D11 vs_5_0 ps_5_0, D3D11)", "rx-6600m", "matched"],
+  ["ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)", "rtx-3060", "matched"],
+  ["ANGLE (NVIDIA, NVIDIA GeForce RTX 3060M Direct3D11)", "rtx-3060m", "matched"],
+  ["ANGLE (NVIDIA, NVIDIA GeForce RTX 2060 with Max-Q Design Direct3D11 vs_5_0 ps_5_0, D3D11)", "rtx-2060m", "matched"],
+  ["ANGLE (NVIDIA, NVIDIA GeForce RTX 5090 D Direct3D11)", "pcgb-geforce-rtx-5090-d", "matched"],
+  ["ANGLE (NVIDIA, NVIDIA RTX 4000 Ada Generation Direct3D11)", "pcgb-rtx-4000-ada-generation-laptop-gpu", "guessed"],
+  ["ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)", "apple-m3", "matched"],
+  ["ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Max, Unspecified Version)", "apple-m3-max", "matched"],
+  ["Apple GPU", null, "unknown"],
+  ["ANGLE (Apple, Apple GPU, Unspecified Version)", null, "unknown"],
+  ["ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)", null, "unknown"],
+  ["llvmpipe (LLVM 15.0.7, 256 bits)", null, "unknown"],
+];
+for (const [raw, expId, expConf] of gpuCases) {
+  const hit = E.matchGpuString(raw, DATA.GPUS);
+  assert.strictEqual(hit.gpu ? hit.gpu.id : null, expId, `GPU mismatch for: ${raw}`);
+  assert.strictEqual(hit.confidence, expConf, `Confidence mismatch for: ${raw}`);
+}
+
 // 4. DxDiag parser
 const dxdiag = `
 Operating System: Windows 11 Pro 64-bit
