@@ -64,7 +64,7 @@
             <span>Your PC</span>
             <span id="detect-badge" class="badge badge-neutral">Loading…</span>
           </div>
-          <div id="spec-summary-text" class="spec-summary-text">Detecting hardware…</div>
+          <div id="spec-summary-text" class="spec-pills">Detecting hardware…</div>
         </div>
         <div class="spec-summary-actions">
           <select id="profile-select" class="input input-sm" aria-label="Saved PC profile"></select>
@@ -170,6 +170,13 @@
           </div>
         </details>
 
+        <div id="save-profile-box" class="save-inline" hidden>
+          <label for="new-profile-name" class="field-hint">Profile name:</label>
+          <input id="new-profile-name" class="input input-sm" type="text" maxlength="32" placeholder="e.g. Gaming Laptop">
+          <button id="btn-confirm-save-profile" class="btn btn-primary btn-sm" type="button">Save</button>
+          <button id="btn-cancel-save-profile" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+        </div>
+
         <div class="spec-footer">
           <div class="row-actions">
             <button id="btn-save-profile" class="btn btn-secondary btn-sm" type="button">Save as new profile</button>
@@ -203,55 +210,61 @@
         </div>
       </div>
 
-      <div class="toolbar">
+      <div class="card filter-panel">
         <div class="search-wrap">
+          <span class="search-icon" aria-hidden="true">⌕</span>
           <label for="game-search" class="sr-only">Search games</label>
-          <input id="game-search" class="input" type="search" placeholder="Search games, abbreviations, or genres (e.g. cp2077, bg3, cs2)…">
+          <input id="game-search" class="input" type="search" placeholder="Search 71 games, abbreviations, or genres (e.g. cp2077, bg3, cs2)…">
+          <kbd class="search-kbd" aria-hidden="true">/</kbd>
         </div>
 
-        <label class="toggle-chip">
-          <input id="filter-runs" type="checkbox">
-          <span>Runs at target FPS</span>
-        </label>
+        <div class="filter-row">
+          <label class="toggle-chip">
+            <input id="filter-runs" type="checkbox">
+            <span>Runs at target</span>
+          </label>
 
-        <label class="toggle-chip">
-          <input id="filter-f2p" type="checkbox">
-          <span>Free-to-play</span>
-        </label>
+          <label class="toggle-chip">
+            <input id="filter-measured" type="checkbox">
+            <span>Measured FPS</span>
+          </label>
 
-        <label class="toggle-chip">
-          <input id="filter-fav" type="checkbox">
-          <span>Favourites</span>
-        </label>
+          <label class="toggle-chip">
+            <input id="filter-f2p" type="checkbox">
+            <span>Free-to-play</span>
+          </label>
 
-        <label class="toggle-chip">
-          <input id="filter-measured" type="checkbox">
-          <span>Measured FPS</span>
-        </label>
+          <label class="toggle-chip">
+            <input id="filter-fav" type="checkbox">
+            <span>Favourites</span>
+          </label>
 
-        <select id="filter-mode" class="input input-sm" aria-label="Player mode">
-          <option value="all">All modes</option>
-          <option value="single">Single-player</option>
-          <option value="coop">Co-op</option>
-          <option value="competitive">Competitive</option>
-        </select>
+          <div class="filter-selects">
+            <select id="filter-mode" class="input input-sm" aria-label="Player mode">
+              <option value="all">All modes</option>
+              <option value="single">Single-player</option>
+              <option value="coop">Co-op</option>
+              <option value="competitive">Competitive</option>
+            </select>
 
-        <select id="filter-year" class="input input-sm" aria-label="Release year">
-          <option value="all">All years</option>
-          <option value="2024+">2024+</option>
-          <option value="2020-2023">2020–2023</option>
-          <option value="before2020">Before 2020</option>
-        </select>
+            <select id="filter-year" class="input input-sm" aria-label="Release year">
+              <option value="all">All years</option>
+              <option value="2024+">2024+</option>
+              <option value="2020-2023">2020–2023</option>
+              <option value="before2020">Before 2020</option>
+            </select>
 
-        <select id="sort-select" class="input input-sm" aria-label="Sort games">
-          <option value="popular">Sort: Popular</option>
-          <option value="fps">Sort: Highest FPS</option>
-          <option value="release">Sort: Newest</option>
-          <option value="name">Sort: Name</option>
-        </select>
+            <select id="sort-select" class="input input-sm" aria-label="Sort games">
+              <option value="popular">Sort: Popular</option>
+              <option value="fps">Sort: Highest FPS</option>
+              <option value="release">Sort: Newest</option>
+              <option value="name">Sort: Name</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="genre-chips" class="chip-row genre-row" role="group" aria-label="Filter by genre"></div>
       </div>
-
-      <div id="genre-chips" class="chip-row genre-row" role="group" aria-label="Filter by genre"></div>
 
       <div class="results-meta">
         <span id="catalogue-count" class="field-hint"></span>

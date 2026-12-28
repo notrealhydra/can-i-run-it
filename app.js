@@ -236,8 +236,9 @@
       hi = -1;
     }
 
-    function renderList() {
-      shown = E.searchItems(items, input.value, filterFn).slice(0, 12);
+    function renderList(showAll) {
+      const q = showAll ? "" : input.value;
+      shown = E.searchItems(items, q, filterFn).slice(0, showAll ? 40 : 16);
       if (!shown.length) {
         list.innerHTML = `<li class="opt-meta" aria-disabled="true">No matching hardware — try another spelling.</li>`;
         list.hidden = false;
@@ -264,25 +265,26 @@
 
     input.addEventListener("focus", () => {
       input.select();
-      renderList();
+      renderList(true);
     });
     input.addEventListener("input", () => {
       hi = 0;
-      renderList();
+      renderList(false);
     });
     input.addEventListener("keydown", (ev) => {
       if (ev.key === "ArrowDown") {
         ev.preventDefault();
-        if (list.hidden) renderList();
-        else { hi = Math.min(shown.length - 1, hi + 1); renderList(); }
+        if (list.hidden) renderList(false);
+        else { hi = Math.min(shown.length - 1, hi + 1); renderList(false); }
       } else if (ev.key === "ArrowUp") {
         ev.preventDefault();
         hi = Math.max(0, hi - 1);
-        renderList();
+        renderList(false);
       } else if (ev.key === "Enter" && !list.hidden && shown[hi >= 0 ? hi : 0]) {
         ev.preventDefault();
         choose(shown[hi >= 0 ? hi : 0]);
-      } else if (ev.key === "Escape") {
+      } else if (ev.key === "Escape" && !list.hidden) {
+        ev.stopPropagation();
         close();
       }
     });
@@ -293,7 +295,7 @@
       const item = shown[Number(li.dataset.idx)];
       if (item) choose(item);
     });
-    input.addEventListener("blur", () => setTimeout(close, 120));
+    input.addEventListener("blur", () => setTimeout(close, 150));
   }
 
   function renderSpecBar() {
@@ -301,8 +303,14 @@
     const spec = currentSpec(p);
     const resObj = DATA.RESOLUTIONS.find((r) => r.id === spec.resId) || DATA.RESOLUTIONS[3];
 
-    $("#spec-summary-text").textContent =
-      `${spec.gpu.name} · ${spec.cpu.name} · ${spec.ramGb} GB RAM · ${resObj.w}×${resObj.h} · ${spec.os}`;
+    const shortGpu = spec.gpu.name.replace("NVIDIA GeForce ", "").replace("AMD Radeon ", "").replace("Intel ", "");
+    const shortCpu = spec.cpu.name.replace("Intel Core ", "").replace("AMD ", "");
+    $("#spec-summary-text").innerHTML =
+      `<span class="spec-pill"><span>GPU</span>${esc(shortGpu)}</span>` +
+      `<span class="spec-pill"><span>CPU</span>${esc(shortCpu)}</span>` +
+      `<span class="spec-pill"><span>RAM</span>${spec.ramGb} GB</span>` +
+      `<span class="spec-pill"><span>RES</span>${resObj.w}×${resObj.h}</span>` +
+      `<span class="spec-pill"><span>OS</span>${esc(spec.os)}</span>`;
 
     const badge = $("#detect-badge");
     const statusMap = {
@@ -457,8 +465,14 @@
         const bp = result.presets[result.bestPreset];
         const isFav = state.favourites.includes(game.id);
         const tag = game.status === "upcoming" ? "Provisional" : game.f2p ? "Free-to-play" : game.edition || game.genres[0];
+        const tone = fpsTone(bp.avg, state.options.targetFps);
+        const scale = Math.max(120, state.options.targetFps * 1.15);
+        const barPct = Math.max(4, Math.min(100, Math.round((bp.avg / scale) * 100)));
+        const tick60 = Math.min(100, Math.round((60 / scale) * 100));
+        const confCls = result.confidence === "measured" ? "tag-measured" : result.confidence === "interpolated" ? "tag-interp" : "";
+        const confLabel = result.confidence === "measured" ? "✓ Measured" : result.confidence === "interpolated" ? "◐ Interpolated" : result.confidence === "provisional" ? "Provisional" : "Estimated";
         return `
-          <article class="card game-card" tabindex="0" role="button" data-open-game="${esc(game.id)}" aria-label="${esc(game.title)}: ${esc(result.verdictMeta.label)}, ${bp.low} to ${bp.high} FPS on ${esc(bp.label)}">
+          <article class="card game-card" tabindex="0" data-open-game="${esc(game.id)}" aria-label="${esc(game.title)}: ${esc(result.verdictMeta.label)}, ${bp.low} to ${bp.high} FPS on ${esc(bp.label)}">
             <div class="game-card-top">
               <div>
                 <div class="game-title">${esc(game.title)}</div>
@@ -467,12 +481,16 @@
               <button type="button" class="fav-btn${isFav ? " active" : ""}" data-fav="${esc(game.id)}" aria-label="${isFav ? "Remove favourite" : "Add favourite"}" aria-pressed="${isFav}">${isFav ? "★" : "☆"}</button>
             </div>
             <div class="game-card-mid">
-              <div class="game-fps">${bp.low}–${bp.high}<small>FPS (${esc(bp.label)})</small></div>
+              <div class="game-fps">${bp.low}–${bp.high}<small>FPS · ${esc(bp.label)}</small></div>
               <span class="badge badge-${result.verdict}">${esc(result.verdictMeta.icon)} ${esc(result.verdictMeta.label)}</span>
+            </div>
+            <div class="mini-bar" aria-hidden="true">
+              <div class="mini-bar-fill tone-${tone}" style="width:${barPct}%"></div>
+              <div class="mini-bar-tick" style="left:${tick60}%"></div>
             </div>
             <div class="game-card-foot">
               <span>${esc(result.bottleneckLabel)}</span>
-              <span>${esc(result.confidence === "measured" ? "Measured · OpenML" : result.confidence === "interpolated" ? "Interpolated" : result.confidence === "provisional" ? "Provisional est." : "Estimated")}</span>
+              <span class="${confCls}">${confLabel}</span>
             </div>
           </article>
         `;
@@ -653,21 +671,21 @@
 
       ${
         state.previewOverride
-          ? `<div class="alert alert-info" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
-              <span><strong>Previewing upgrade:</strong> ${esc(state.previewOverride.type === "GPU" ? spec.gpu.name : spec.cpu.name)} (saved PC unchanged).</span>
-              <span class="row-actions">
+          ? `<div class="alert alert-info">
+              <div class="alert-body"><span>i</span><span><strong>Previewing upgrade:</strong> ${esc(state.previewOverride.type === "GPU" ? spec.gpu.name : spec.cpu.name)} (saved PC unchanged).</span></div>
+              <div class="row-actions">
                 <button class="btn btn-primary btn-sm" type="button" id="btn-apply-preview">Apply to my PC</button>
                 <button class="btn btn-secondary btn-sm" type="button" id="btn-cancel-preview">Revert</button>
-              </span>
+              </div>
             </div>`
           : ""
       }
 
       ${
         quickFixes.length
-          ? `<div class="alert alert-warn" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
-              <span><strong>Below ${opts.targetFps} FPS target.</strong> Quick ways to gain headroom:</span>
-              <span class="row-actions">${quickFixes.map((qf) => `<button class="btn btn-secondary btn-sm" type="button" data-qf="${qf.id}">${esc(qf.label)}</button>`).join("")}</span>
+          ? `<div class="alert alert-warn">
+              <div class="alert-body"><span>!</span><span><strong>Below ${opts.targetFps} FPS target.</strong> Quick ways to gain headroom:</span></div>
+              <div class="row-actions">${quickFixes.map((qf) => `<button class="btn btn-secondary btn-sm" type="button" data-qf="${qf.id}">${esc(qf.label)}</button>`).join("")}</div>
             </div>`
           : ""
       }
@@ -740,7 +758,7 @@
       ${
         result.warnings.length
           ? `<div class="warnings-list">${result.warnings
-              .map((w) => `<div class="alert alert-${w.level === "err" ? "err" : w.level === "warn" ? "warn" : "info"}"><span>${w.level === "err" ? "✕" : w.level === "warn" ? "!" : "i"}</span><span>${esc(w.text)}</span></div>`)
+              .map((w) => `<div class="alert alert-${w.level === "err" ? "err" : w.level === "warn" ? "warn" : "info"}"><div class="alert-body"><span>${w.level === "err" ? "✕" : w.level === "warn" ? "!" : "i"}</span><span>${esc(w.text)}</span></div></div>`)
               .join("")}</div>`
           : ""
       }
@@ -756,7 +774,7 @@
             const tone = fpsTone(r.avg, opts.targetFps);
             const aria = `${r.label}: estimated ${r.low} to ${r.high} FPS, average ${r.avg}, 1% low ${r.onePercentLow}${r.fgAvg ? ", with frame generation about " + r.fgAvg : ""}`;
             return `
-              <div class="preset-row">
+              <div class="preset-row${p === result.bestPreset ? " is-best" : ""}">
                 <div class="preset-name">${esc(r.label)}${p === result.bestPreset ? "<small>Best</small>" : ""}</div>
                 <div class="bar-track" role="img" aria-label="${esc(aria)}">
                   <div class="bar-marker" style="left:${pct(30)}%" title="30 FPS"></div>
@@ -991,10 +1009,23 @@
     const extra = $("#compare-extra-controls");
     const out = $("#compare-output");
 
+    function groupedOptions(items, labelFn) {
+      const groups = {};
+      items.forEach((it) => {
+        const key = (it.vendor || "other").toUpperCase();
+        (groups[key] = groups[key] || []).push(it);
+      });
+      return Object.entries(groups)
+        .map(([k, list]) => `<optgroup label="${esc(k)}">${list.map((it) => `<option value="${esc(it.id)}">${esc(labelFn(it))}</option>`).join("")}</optgroup>`)
+        .join("");
+    }
+
     if (state.compare.mode === "gpus") {
       const selectedGpus = state.compare.gpuIds.map((id) => getGpu(id));
-      const addGpuOpts = DATA.GPUS.filter((g) => !state.compare.gpuIds.includes(g.id))
-        .map((g) => `<option value="${esc(g.id)}">${esc(g.name)} (${g.vram} GB)</option>`).join("");
+      const addGpuOpts = groupedOptions(
+        DATA.GPUS.filter((g) => !state.compare.gpuIds.includes(g.id)),
+        (g) => `${g.name} (${g.vram} GB, ${g.form})`
+      );
       extra.innerHTML = `<div class="field-inline" style="margin:0 0 8px;justify-content:space-between">
           <span class="field-hint">Comparing GPUs on <strong>${esc(game.title)}</strong> (${esc(preset)} preset, ${esc(spec.cpu.name)}):</span>
           <select id="compare-add-gpu" class="input input-sm" aria-label="Add GPU to comparison"><option value="">+ Add any GPU…</option>${addGpuOpts}</select>
@@ -1021,8 +1052,10 @@
       }));
     } else if (state.compare.mode === "cpus") {
       const selectedCpus = state.compare.cpuIds.map((id) => getCpu(id));
-      const addCpuOpts = DATA.CPUS.filter((c) => !state.compare.cpuIds.includes(c.id))
-        .map((c) => `<option value="${esc(c.id)}">${esc(c.name)} (${c.cores}C)</option>`).join("");
+      const addCpuOpts = groupedOptions(
+        DATA.CPUS.filter((c) => !state.compare.cpuIds.includes(c.id)),
+        (c) => `${c.name} (${c.cores}C, ${c.form})`
+      );
       extra.innerHTML = `<div class="field-inline" style="margin:0 0 8px;justify-content:space-between">
           <span class="field-hint">Comparing CPUs on <strong>${esc(game.title)}</strong> (${esc(preset)} preset, ${esc(spec.gpu.name)}):</span>
           <select id="compare-add-cpu" class="input input-sm" aria-label="Add CPU to comparison"><option value="">+ Add any CPU…</option>${addCpuOpts}</select>
@@ -1245,7 +1278,7 @@
       if (favBtn) { ev.stopPropagation(); toggleFav(favBtn.dataset.fav); return; }
 
       const gameEl = ev.target.closest("[data-open-game]");
-      if (gameEl) { navigate("result", gameEl.dataset.openGame); return; }
+      if (gameEl && !ev.target.closest("button:not([data-open-game])")) { navigate("result", gameEl.dataset.openGame); return; }
 
       const genreBtn = ev.target.closest("[data-genre]");
       if (genreBtn) {
@@ -1303,20 +1336,36 @@
 
     $("#profile-select").addEventListener("change", (ev) => {
       state.activeProfileId = ev.target.value;
+      state.options.resId = null;
+      state.previewOverride = null;
       saveStore();
       renderAll();
     });
 
     $("#btn-save-profile").addEventListener("click", () => {
-      const cur = activeProfile();
-      const name = prompt("Name for this PC profile (e.g. Gaming Desktop, Laptop):", "PC " + (state.profiles.length + 1));
-      if (!name || !name.trim()) return;
-      const np = { ...cur, id: "p-" + Date.now(), name: name.trim().slice(0, 32) };
+      const box = $("#save-profile-box");
+      box.hidden = false;
+      const inp = $("#new-profile-name");
+      inp.value = "PC " + (state.profiles.length + 1);
+      inp.focus();
+      inp.select();
+    });
+    const commitSaveProfile = () => {
+      const name = $("#new-profile-name").value.trim().slice(0, 32);
+      if (!name) return toast("Enter a profile name first");
+      const np = { ...activeProfile(), id: "p-" + Date.now(), name };
       state.profiles.push(np);
       state.activeProfileId = np.id;
+      $("#save-profile-box").hidden = true;
       saveStore();
       renderAll();
       toast("Saved profile: " + np.name);
+    };
+    $("#btn-confirm-save-profile").addEventListener("click", commitSaveProfile);
+    $("#btn-cancel-save-profile").addEventListener("click", () => { $("#save-profile-box").hidden = true; });
+    $("#new-profile-name").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); commitSaveProfile(); }
+      else if (ev.key === "Escape") { ev.stopPropagation(); $("#save-profile-box").hidden = true; }
     });
 
     $("#btn-delete-profile").addEventListener("click", () => {
@@ -1496,6 +1545,8 @@
       state.favourites = [];
       state.history = [];
       state.theme = null;
+      state.options.resId = null;
+      state.previewOverride = null;
       applyTheme();
       runAutoDetect(true);
       renderAll();
