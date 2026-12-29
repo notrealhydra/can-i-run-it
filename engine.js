@@ -507,7 +507,32 @@
     return null;
   }
 
-  function estimateGame(game, spec, options, data, real) {
+  function lookupVerified(benchmarks, gameId, spec, opts) {
+    const store = benchmarks || root.CIRI_BENCHMARKS;
+    if (!store || !Array.isArray(store.ENTRIES) || !store.ENTRIES.length) return null;
+    const resId = opts.resId || spec.resId || "1080p";
+    const up = opts.upscale || "off";
+    const rt = Boolean(opts.rt);
+    const sameGpu = store.ENTRIES.filter((e) =>
+      e.gameId === gameId && e.gpuId === spec.gpu.id && e.resId === resId &&
+      (e.upscale || "off") === up && Boolean(e.rt) === rt
+    );
+    if (!sameGpu.length) return null;
+    const exactCpu = sameGpu.filter((e) => e.cpuId === spec.cpu.id);
+    const rows = exactCpu.length ? exactCpu : sameGpu;
+    const byPreset = {};
+    for (const r of rows) byPreset[r.preset] = r;
+    const first = rows[0];
+    const tag = first.source === "openbenchmarking" ? "OpenBenchmarking" : first.source === "teamkelp" ? "TeamKelp" : "Community";
+    const tool = first.tool ? ` (${first.tool})` : "";
+    return {
+      kind: exactCpu.length ? "measured" : "interpolated",
+      byPreset,
+      source: exactCpu.length ? `${tag}${tool}` : `Same GPU via ${tag}${tool}`,
+    };
+  }
+
+  function estimateGame(game, spec, options, data, real, benchmarks) {
     const opts = Object.assign({ targetFps: 60, resId: spec.resId, upscale: "off", rt: false, frameGen: false }, options || {});
     const targetFps = Number(opts.targetFps) || 60;
     const resolutions = data.RESOLUTIONS;
@@ -527,7 +552,23 @@
       : "Model estimate (placeholder baselines)";
     const isNative1080 = res.id === "1080p" && (!opts.upscale || opts.upscale === "off") && !opts.rt && (spec.ramProfile || "dual") === "dual";
     const hasMinRam = (Number(spec.ramGb) || 16) >= game.minRamGb;
-    const oml = hasMinRam ? lookupOpenML(real || root.CIRI_REAL, game.id, spec.gpu.id, spec.cpu.id, data) : null;
+   const verified = lookupVerified(benchmarks, game.id, spec, opts);
+    if (verified) {
+      const spread = verified.kind === "measured" ? 0.04 : 0.1;
+      for (const p of PRESETS) {
+        const e = verified.byPreset[p];
+        if (!e) continue;
+        const avg = Math.max(1, Math.round(e.avgFps));
+        presets[p].avg = avg;
+        presets[p].low = Math.max(1, Math.round(avg * (1 - spread)));
+        presets[p].high = game.frameCap ? Math.min(game.frameCap, Math.round(avg * (1 + spread))) : Math.round(avg * (1 + spread));
+        if (e.onePercentLow) presets[p].onePercentLow = Math.round(e.onePercentLow);
+        if (opts.frameGen && game.frameGen) presets[p].fgAvg = Math.round(avg * 1.65);
+      }
+      confidence = verified.kind;
+      confidenceSource = verified.source;
+    }
+    const oml = !verified && hasMinRam ? lookupOpenML(real || root.CIRI_REAL, game.id, spec.gpu.id, spec.cpu.id, data) : null;
     if (oml) {
       const upscaler = resolveUpscaler(game, spec.gpu, opts.upscale);
       const rtScale = opts.rt && game.rt ? (spec.gpu.rt ? 0.65 : 0.35) : 1.0;
