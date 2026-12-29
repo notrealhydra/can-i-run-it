@@ -139,4 +139,12 @@ const fnMeasured = E.estimateGame(
 );
 assert.strictEqual(fnMeasured.confidence, "measured", "OpenML exact match must be labeled measured");
 
-console.log("All checks passed (" + DATA.GAMES.length + " games, " + DATA.GPUS.length + " GPUs, " + DATA.CPUS.length + " CPUs).");
+const BENCH = require("./benchmarks.js");
+for (const e of BENCH.ENTRIES) {
+  assert.deepStrictEqual(BENCH.validateEntry(e), [], `invalid benchmark ${e.id}`);
+  assert(byId(DATA.GAMES, e.gameId), `benchmark ${e.id} unknown gameId: ${e.gameId}`);
+  assert(byId(DATA.GPUS, e.gpuId), `benchmark ${e.id} unknown gpuId: ${e.gpuId}`);
+  assert(byId(DATA.CPUS, e.cpuId), `benchmark ${e.id} unknown cpuId: ${e.cpuId}`);
+}
+
+console.log("All checks passed (" + DATA.GAMES.length + " games, " + DATA.GPUS.length + " GPUs, " + DATA.CPUS.length + " CPUs, " + BENCH.ENTRIES.length + " verified benchmarks).");

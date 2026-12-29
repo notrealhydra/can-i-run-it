@@ -341,8 +341,7 @@
       })
       .join("");
 
-    const confLabel = r.confidence === "measured" ? "Measured · OpenML" : r.confidence === "interpolated" ? "Interpolated" : "Estimated";
-
+   const confLabel = r.confidence === "measured" ? `Measured · ${r.confidenceSource.split(" (")[0]}` : r.confidence === "interpolated" ? "Interpolated" : "Estimated";
     $("#result-root").innerHTML = `
       <div class="res-topbar">
         <button class="btn btn-ghost btn-sm" type="button" data-nav="games">← Games</button>

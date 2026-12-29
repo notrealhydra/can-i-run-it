@@ -25,7 +25,7 @@ jobs:
       - name: Stage static site
         run: |
           mkdir -p _site
-          cp index.html styles.css data.js real_data.js engine.js app.js _site/
+        cp index.html styles.css data.js real_data.js benchmarks.js engine.js app.js _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
