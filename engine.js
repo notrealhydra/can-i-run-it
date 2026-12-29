@@ -53,8 +53,9 @@
       const n = normalize(raw);
       if (!n) continue;
       const nCompact = n.replace(/\s+/g, "");
-      if (n === q || nCompact === qCompact) best = Math.max(best, 100);
+          if (n === q || nCompact === qCompact) best = Math.max(best, 100);
       else if (n.startsWith(q) || nCompact.startsWith(qCompact)) best = Math.max(best, 85);
+      else if ((" " + n + " ").includes(" " + q + " ")) best = Math.max(best, 78);
       else if (n.includes(q) || nCompact.includes(qCompact)) best = Math.max(best, 70);
       else {
         const qTokens = q.split(" ");

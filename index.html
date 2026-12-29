@@ -42,8 +42,15 @@
           Edit PC
         </button>
       </div>
-
       <div id="spec-editor" class="spec-editor" hidden>
+        <div class="spec-meta" style="margin-bottom: 10px;">
+          <span class="muted">Device type</span>
+          <div id="form-filter-group" class="segmented" role="group" aria-label="Device type">
+            <button type="button" class="seg-btn active" data-form="all">All</button>
+            <button type="button" class="seg-btn" data-form="desktop">Desktop</button>
+            <button type="button" class="seg-btn" data-form="laptop">Laptop</button>
+          </div>
+        </div>
         <div class="spec-grid">
           <div class="field combobox">
             <label for="gpu-input">GPU</label>

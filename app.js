@@ -90,7 +90,8 @@
   const stored = loadSpec();
   const state = {
     spec: stored || defaultSpec(),
-    detectNote: "",
+      detectNote: "",
+    formFilter: "all",
     view: "games",
     gameId: null,
     filters: { query: "", genre: "all", sort: "popular", runsOnly: false, measuredOnly: false },
@@ -160,15 +161,25 @@
     return hit;
   }
 
-  function bindCombobox(inputSel, listSel, items, labelFn, metaFn, onPick) {
+  function bindCombobox(inputSel, listSel, items, labelFn, metaFn, onPick, filterFn) {
     const input = $(inputSel);
     const list = $(listSel);
     let shown = [];
     let hi = -1;
 
     const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); hi = -1; };
+    const defaultPick = (pool) => {
+      const buckets = new Map();
+      for (const it of pool) {
+        const key = `${it.vendor || "other"}:${it.form || "desktop"}`;
+        if (!buckets.has(key)) buckets.set(key, []);
+        if (buckets.get(key).length < 8) buckets.get(key).push(it);
+      }
+      return [...buckets.values()].flat().slice(0, 48);
+    };
     const draw = (all) => {
-      shown = E.searchItems(items, all ? "" : input.value).slice(0, all ? 40 : 16);
+      const pool = filterFn ? items.filter(filterFn) : items;
+      shown = all ? defaultPick(pool) : E.searchItems(pool, input.value).slice(0, 16);
       if (!shown.length) {
         list.innerHTML = `<li class="opt-meta">No match</li>`;
         list.hidden = false;
@@ -558,10 +569,15 @@
       state.view = "compare";
     }
 
-    bindCombobox("#gpu-input", "#gpu-listbox", DATA.GPUS, (g) => g.name, (g) => (g.g3d ? `${g.g3d.toLocaleString()} G3D` : `${g.vram} GB`), (g) => {
+       const formLabel = (f) => (f === "laptop" ? "Laptop" : f === "handheld" ? "Handheld" : "Desktop");
+    const byForm = (x) => state.formFilter === "all" || x.form === state.formFilter;
+    bindCombobox("#gpu-input", "#gpu-listbox", DATA.GPUS, (g) => g.name, (g) => `${g.vram ? g.vram + " GB · " : ""}${formLabel(g.form)}`, (g) => {
       state.spec.gpuId = g.id; state.spec.detected = false; saveSpec(); render();
-    });
-    bindCombobox("#cpu-input", "#cpu-listbox", DATA.CPUS, (c) => c.name, (c) => (c.blender ? `Blender ${Math.round(c.blender.score)}` : c.cores ? `${c.cores}C` : c.form), (c) => {
+    }, byForm);
+    bindCombobox("#cpu-input", "#cpu-listbox", DATA.CPUS, (c) => c.name, (c) => `${c.cores ? c.cores + "C · " : ""}${formLabel(c.form)}`, (c) => {
+      state.spec.cpuId = c.id; saveSpec(); render();
+    }, byForm);
+    bindCombobox("#cpu-input", "#cpu-listbox", DATA.CPUS, (c) => c.name, (c) => `${c.cores ? c.cores + "C · " : ""}${formLabel(c.form)}`, (c) => {
       state.spec.cpuId = c.id; saveSpec(); render();
     });
 
@@ -617,7 +633,13 @@
     });
     $("#ram-select").addEventListener("change", (ev) => { state.spec.ramGb = Number(ev.target.value); saveSpec(); render(); });
     $("#res-select").addEventListener("change", (ev) => { state.spec.resId = ev.target.value; state.options.resId = null; saveSpec(); render(); });
-    $("#os-select").addEventListener("change", (ev) => { state.spec.os = ev.target.value; saveSpec(); render(); });
+       $("#os-select").addEventListener("change", (ev) => { state.spec.os = ev.target.value; saveSpec(); render(); });
+    $("#form-filter-group").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-form]");
+      if (!btn) return;
+      state.formFilter = btn.dataset.form;
+      $$("#form-filter-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    });
 
     $("#game-search").addEventListener("input", (ev) => { state.filters.query = ev.target.value; renderGames(); });
     $("#genre-select").addEventListener("change", (ev) => { state.filters.genre = ev.target.value; renderGames(); });
